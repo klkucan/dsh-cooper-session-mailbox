@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session mailbox",
+    "description": "Ask a paired session on the same DeepSeek Harness Host to review a change and reply to the sender. Delivery can start a model turn in the receiving session."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "dsh-cooper-session-mailbox",
+  "version": "0.3.0",
+  "description": "Exchange review requests and replies between independent DeepSeek Harness sessions on one Host.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "mailbox.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md", "README.en.md", "README.zh-CN.md", "test/"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-ui-settings-general", "@deepseek-ai/dsh-client-ui-renderer"]
+    }
+  },
+  "scripts": { "test": "node --test" },
+  "publishConfig": { "access": "public" }
+}

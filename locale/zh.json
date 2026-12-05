@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "会话信箱",
+    "description": "请同一 DeepSeek Harness Host 上已配对的会话审查改动，并把审查结果回复给发送方。收到消息可能会触发接收会话调用模型。"
+  }
+}

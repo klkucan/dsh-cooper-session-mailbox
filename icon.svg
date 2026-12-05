@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <path d="M9 10.5h18a2 2 0 0 1 2 2V23a2 2 0 0 1-2 2H15l-4.5 3.5V25H9a2 2 0 0 1-2-2V12.5a2 2 0 0 1 2-2Z" fill="url(#session-mailbox-fold)"/>
+  <path d="m8.8 12.7 7.8 6.2a2.2 2.2 0 0 0 2.8 0l7.8-6.2" stroke="#F5FAFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="session-mailbox-fold" x1="9" y1="10" x2="25" y2="27" gradientUnits="userSpaceOnUse"><stop stop-color="#598DB7"/><stop offset="1" stop-color="#4468A9"/></linearGradient>
+  </defs>
+</svg>

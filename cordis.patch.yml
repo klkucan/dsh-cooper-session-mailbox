@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-cooper-session-mailbox
+      name: dsh-cooper-session-mailbox
+      config: {}

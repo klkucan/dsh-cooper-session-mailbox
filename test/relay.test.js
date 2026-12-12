@@ -116,6 +116,33 @@ test('continue:false 可以让模型提前结束自动链', async () => {
   assert.match(noticeOf(a), /"type":"reply"/);
 });
 
+test('同一条请求只接受一次回复，重复回复被拒绝', async () => {
+  const host = harness();
+  const a = host.agent('A');
+  const b = host.agent('B');
+  apply(host.ctx);
+
+  const first = JSON.parse(await call(host.tools, 'mailbox_send', a, {to: 'B', text: 'please review'}));
+  await call(host.tools, 'mailbox_reply', b, {requestId: first.requestId, text: 'done'});
+
+  await assert.rejects(
+    call(host.tools, 'mailbox_reply', b, {requestId: first.requestId, text: 'done again'}),
+    /already answered/,
+  );
+  assert.equal(b.inbox.length, 1, '只应有一次投递');
+});
+
+test('60 秒内完全相同的消息只唤醒一次', async () => {
+  const host = harness();
+  const a = host.agent('A');
+  const b = host.agent('B');
+  apply(host.ctx);
+
+  await call(host.tools, 'mailbox_send', a, {to: 'B', text: '同一份报告内容'});
+  await call(host.tools, 'mailbox_send', a, {to: 'B', text: '同一份报告内容'});
+  assert.equal(b.inbox.length, 1, '重复内容只应投递一次');
+});
+
 test('轮次上限会终止自动往返', async () => {
   const previous = process.env.DSH_COOPER_MAILBOX_MAX_ROUNDS;
   process.env.DSH_COOPER_MAILBOX_MAX_ROUNDS = '2';

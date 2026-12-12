@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dsh-cooper-session-mailbox-skills",
+  "version": "0.7.0",
+  "description": "Agent skill for dsh-cooper-session-mailbox: mailbox workflow, review round numbering, reply file naming.",
+  "license": "MIT",
+  "keywords": ["dsh", "mailbox", "agent-skills", "code-review"]
+}

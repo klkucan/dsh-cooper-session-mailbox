@@ -58,7 +58,12 @@ export function createMailbox({deliver, now = Date.now, dir} = {}) {
         if(!root){legacy=true; const p=legacyReady(from); const pending=p.pending.get(key); check(pending&&pending.from===p.other&&pending.state==='awaiting-reply','Unknown, already answered, or not an incoming request.');}
       }
       else { [key,text]=args; from=[...registry.keys()][0]; }
-      text=textOf(text); const req=find(key); check(req&&req.type==='request','Unknown mailbox request.'); const target=lookup(req.from); const msg={id:randomUUID(),replyTo:key,type:'reply',from,to:req.from,text,status:'undeliverable',createdAt:new Date(now()).toISOString()}; write('inbox',msg);
+      text=textOf(text); const req=find(key); check(req&&req.type==='request','Unknown mailbox request.');
+      // One request accepts exactly one reply. A model that re-processes an old relay message would otherwise
+      // answer it a second time and mint a duplicate hop; refusing here keeps both sides' histories unique.
+      const answered = files('all').find(m => m.type === 'reply' && m.replyTo === key && m.status === 'delivered');
+      check(!answered, `This request was already answered at ${answered?.createdAt || 'an earlier time'}; do not reply to it again. If the work needs a new exchange, send a new message.`);
+      const target=lookup(req.from); const msg={id:randomUUID(),replyTo:key,type:'reply',from,to:req.from,text,status:'undeliverable',createdAt:new Date(now()).toISOString()}; write('inbox',msg);
       // A reply that asks the peer to continue becomes its OWN persisted request, so the peer replies to a
       // fresh id instead of the id it already answered (which would route back to itself).
       let continuation;

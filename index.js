@@ -61,12 +61,26 @@ export function apply(ctx) {
   const logDelivery = line => {
     try { appendFileSync(join(mailboxDir, 'delivery.log'), `${new Date().toISOString()} ${line}\n`); } catch { /* logging never blocks delivery */ }
   };
+  /** 完全相同的内容在这个窗口内只唤醒一次，避免模型用 send+reply 各发一遍时对方被叫两次。 */
+  const recentDeliveries = new Map();
+  const DEDUPE_WINDOW_MS = 60_000;
   const delivery = (targetId, notice) => {
     const target = enrolled.get(targetId);
     if (!liveRoot(target)) {
       logDelivery(`skip=${targetId} type=${notice.type} id=${notice.id} reason=not-live`);
       return false; // mailbox.js persists undeliverable messages
     }
+    // Content-level dedupe: a model sometimes sends the same report twice (one mailbox_send plus one
+    // mailbox_reply carrying the same text). The peer was already woken with that content, so skip the
+    // second wake inside a short window. The message itself is still recorded.
+    const dedupeKey = `${notice.from}|${targetId}|${String(notice.text || '').slice(0, 400)}`;
+    const nowMs = Date.now();
+    for (const [key, at] of recentDeliveries) if (nowMs - at > DEDUPE_WINDOW_MS) recentDeliveries.delete(key);
+    if (recentDeliveries.has(dedupeKey)) {
+      logDelivery(`skip=${targetId} type=${notice.type} id=${notice.id} reason=duplicate-content`);
+      return true;
+    }
+    recentDeliveries.set(dedupeKey, nowMs);
     let targetStatus = 'unknown';
     try { targetStatus = typeof target.status === 'string' ? target.status : 'unknown'; } catch { /* status is optional */ }
     const round = Number(notice.round) || 0;

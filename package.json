@@ -1,6 +1,6 @@
 {
   "name": "dsh-cooper-session-mailbox",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Exchange review requests and replies between independent DeepSeek Harness sessions on one Host.",
   "type": "module",
   "main": "./index.js",
@@ -11,7 +11,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "mailbox.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md", "README.en.md", "README.zh-CN.md", "skills/", "test/"],
+  "files": ["index.js", "group-model.js", "mailbox.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md", "README.en.md", "README.zh-CN.md", "skills/", "test/"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
@@ -20,6 +20,10 @@
       "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-ui-settings-general", "@deepseek-ai/dsh-client-ui-renderer"]
     }
   },
-  "scripts": { "test": "node --test" },
+  "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0", "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "pack:dev": "node -e \"import('node:fs').then(({mkdirSync}) => mkdirSync('.dev', {recursive: true}))\" && npm pack --pack-destination .dev"
+  },
   "publishConfig": { "access": "public" }
 }

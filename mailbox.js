@@ -43,7 +43,10 @@ export function createMailbox({deliver, now = Date.now, dir} = {}) {
       text=textOf(text); if(legacy && peers.get(from)?.pending.size >= 16) throw new Error('Too many outstanding requests.'); const target=lookup(to), key=randomUUID();
       // autoRounds: how many further hops this exchange runs without the peers opting in each time.
       const auto = Number(options.autoRounds) || 0;
-      const msg={id:key,type:'request',from,to:target?.id??to,text,kind,ref,status:'undeliverable',createdAt:new Date(now()).toISOString(),...(auto>0?{autoRounds:auto,round:0}:{})}; write('inbox',msg);
+      // room: opaque label from the host. Persisting it keeps a conversation attached to the group it
+      // happened in, even after that group is renamed or deleted.
+      const room = typeof options.room==='string' ? options.room : '';
+      const msg={id:key,type:'request',from,to:target?.id??to,text,kind,ref,status:'undeliverable',createdAt:new Date(now()).toISOString(),...(auto>0?{autoRounds:auto,round:0}:{}),...(room?{room}:{})}; write('inbox',msg);
       if (from && peers.has(from)){ const p=peers.get(from); check(p.pending.size < 16, 'Too many outstanding requests.'); p.pending.set(key,{from,state:'awaiting-reply',summary:text.split(/[\\r\\n]/,1)[0].slice(0,100)}); }
       try { const notice=legacy ? {type:'request',id:key,from,text} : msg; const ok=target ? await target.deliver(notice) : (deliver ? await deliver(to,notice) : false); if(ok!==false){msg.status='delivered';write('inbox',msg);} }
       catch(e) { if(legacy){ if (from && peers.has(from)) peers.get(from).pending.delete(key); throw e; } }
@@ -59,20 +62,24 @@ export function createMailbox({deliver, now = Date.now, dir} = {}) {
       }
       else { [key,text]=args; from=[...registry.keys()][0]; }
       text=textOf(text); const req=find(key); check(req&&req.type==='request','Unknown mailbox request.');
+      if(root) check(from===req.to, 'Only the request recipient can reply to this mailbox request.');
       // One request accepts exactly one reply. A model that re-processes an old relay message would otherwise
       // answer it a second time and mint a duplicate hop; refusing here keeps both sides' histories unique.
       const answered = files('all').find(m => m.type === 'reply' && m.replyTo === key && m.status === 'delivered');
       check(!answered, `This request was already answered at ${answered?.createdAt || 'an earlier time'}; do not reply to it again. If the work needs a new exchange, send a new message.`);
-      const target=lookup(req.from); const msg={id:randomUUID(),replyTo:key,type:'reply',from,to:req.from,text,status:'undeliverable',createdAt:new Date(now()).toISOString()}; write('inbox',msg);
+      // The host resolves the group before replying. For old callers that do not pass one, inherit
+      // the request's group so the regular reply notice is filed in the same exchange.
+      const room = typeof options.room==='string' && options.room ? options.room : (typeof req.room==='string' ? req.room : '');
+      const target=lookup(req.from); const msg={id:randomUUID(),replyTo:key,type:'reply',from,to:req.from,text,status:'undeliverable',createdAt:new Date(now()).toISOString(),...(room?{room}:{})}; write('inbox',msg);
       // A reply that asks the peer to continue becomes its OWN persisted request, so the peer replies to a
       // fresh id instead of the id it already answered (which would route back to itself).
       let continuation;
       if(!legacy && options.actionable===true && from!==req.from){
         const auto = Number(options.autoRounds) || 0;
-        continuation={id:randomUUID(),type:'request',from,to:req.from,text,kind:options.kind||'task',ref:options.ref||'',round:Number(options.round)||0,status:'undeliverable',createdAt:new Date(now()).toISOString(),...(auto>0?{autoRounds:auto}:{})};
+        continuation={id:randomUUID(),type:'request',from,to:req.from,text,kind:options.kind||'task',ref:options.ref||'',round:Number(options.round)||0,status:'undeliverable',createdAt:new Date(now()).toISOString(),...(auto>0?{autoRounds:auto}:{}),...(room?{room}:{})};
         write('inbox',continuation);
       }
-      const notice = continuation ?? {type:'reply',id:key,from,text};
+      const notice = continuation ?? {type:'reply',id:key,from,text,...(room?{room}:{})};
       try { const ok=target ? await target.deliver(notice) : (deliver ? await deliver(req.from,notice) : false); if(ok!==false){ if(continuation){continuation.status='delivered';write('inbox',continuation);} msg.status='delivered';write('inbox',msg); if(legacy) peers.get(from).pending.delete(key); } } catch(e) { if(legacy) throw e; }
       return {requestId:key,status:msg.status==='delivered'?'reply-submitted':'reply-queued',...(continuation?{continuationId:continuation.id,round:continuation.round}:{})};
     }

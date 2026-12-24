@@ -25,14 +25,90 @@ window.__ModuleLoader__.load({
       tab: {padding: '2px 9px', border: '1px solid var(--dsw-alias-border-color,#d5dce5)', borderRadius: 999, background: 'transparent', cursor: 'pointer', fontSize: 12, color: 'inherit'},
       tabActive: {background: 'var(--dsw-alias-fill-secondary,#eef2f7)', borderColor: 'var(--dsw-alias-border-strong,#c9d3de)', fontWeight: 600},
       danger: {padding: '4px 9px', border: '1px solid #c0392b', borderRadius: 6, background: 'transparent', color: '#c0392b', cursor: 'pointer'},
+      // 消息列表里每个对话组的分节标题：组名 + 唯一组 id + 条数。
+      sectionHead: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--dsw-alias-text-secondary,#6b7785)', marginTop: 2, paddingBottom: 3, borderBottom: '1px dashed var(--dsw-alias-border-color,#e3e8ef)', flexShrink: 0},
+    }
+
+    // 排序与分组：服务端按时间倒序返回消息，这里只负责「分节」和显示。
+    // 分节键是对话组的唯一 id（room-N）：组名唯一且可改名，id 则不会随改名变化，删除后也不复用，
+    // 所以历史消息始终跟着 id 走，不会被算到其他组或新建组上。
+    const timeOf = value => {
+      const ms = Date.parse(value)
+      return Number.isFinite(ms) ? ms : 0
+    }
+    // 本地时间更利于人工核对新旧；原始 ISO 留在 title 里。
+    const timeText = value => {
+      const ms = Date.parse(value)
+      if (!Number.isFinite(ms)) return String(value || '')
+      return new Date(ms).toLocaleString('zh-CN', {hour12: false})
+    }
+    const ALL_GROUPS = '__all__'
+    const UNGROUPED = ''
+
+    // 名称输入框同时用于新建组和改名：用户在可见输入框里填写名称后，
+    // 点击“名称修改”应直接使用这份草稿，而不是再弹出一个浏览器 prompt。
+    // 草稿为空时保留 prompt 作为兼容入口（例如键盘/无输入框的旧宿主）。
+    const chooseRenameName = (room, draft, prompt) => {
+      if (typeof draft === 'string' && draft.trim()) return draft
+      return prompt(`把对话组「${room.name}」改名为：`, room.name)
+    }
+
+    /**
+     * 把消息按对话组 id 分节。
+     * @param {Array<any>} messages 服务端返回的消息，已按 createdAt 倒序
+     * @param {Array<{id: string, name: string}>} rooms 当前存活的对话组
+     * @param {Array<{id: string, name: string}>} archivedRooms 有完整归档记录的已删除组
+     * @returns {Array<{id: string, name: string|null, live: boolean, archived: boolean, count: number, latest: number, messages: Array<any>}>}
+     */
+    function sectionsOf(messages, rooms, archivedRooms = []) {
+      const grouped = new Map()
+      for (const message of messages) {
+        const id = message.room || ''
+        if (!grouped.has(id)) grouped.set(id, [])
+        grouped.get(id).push(message)
+      }
+      const sections = [...grouped].map(([id, list]) => {
+        const room = id ? rooms.find(candidate => candidate.id === id) : null
+        const archived = id ? archivedRooms.find(candidate => candidate.id === id) : null
+        const fallbackName = list[0] && typeof list[0].roomName === 'string' ? list[0].roomName : null
+        return {
+          id,
+          // 空 id 是历史未归组；有 id 但找不到记录时由界面显示「已删除的对话组（id）」。
+          name: id ? (room ? room.name : (archived ? archived.name : fallbackName)) : '历史未归组',
+          live: Boolean(room),
+          archived: Boolean(archived) && !room,
+          count: list.length,
+          latest: timeOf(list[0] && list[0].createdAt),
+          messages: list,
+        }
+      })
+      // 最新有消息的组排在最上面，这样「新数据在上」在节与节之间也成立。
+      return sections.sort((a, b) => (b.latest - a.latest) || (a.id < b.id ? -1 : 1))
+    }
+
+    // 具体组只看本组消息；全部组是显式总览；未分组没有可发送或可展示的组消息。
+    function messagesOf(messages, tab, showDeleted) {
+      const filtered = messages.filter(m => Boolean(m.delete) === showDeleted)
+      if (tab === ALL_GROUPS) return filtered
+      if (tab === UNGROUPED) return []
+      return filtered.filter(m => m.room === tab)
+    }
+
+    // 会话成员区域同样按查看范围过滤：具体组看成员，未分组看零归属会话，全部组看所有会话。
+    function sessionsOf(sessions, tab) {
+      const idsOf = session => Array.isArray(session.roomIds) ? session.roomIds : []
+      if (tab === ALL_GROUPS) return sessions
+      if (tab === UNGROUPED) return sessions.filter(session => idsOf(session).length === 0)
+      return sessions.filter(session => idsOf(session).includes(tab))
     }
 
     function Board() {
       const [data, setData] = useState(null)
       const [error, setError] = useState('')
       const [showDeleted, setShowDeleted] = useState(false)
-      // 当前选中的对话组页签（'' = 未分组）。
+      // 'default' 是明确的默认单组视图；'__all__' 是显式跨组总览；'' 是未分组筛选。
       const [tab, setTab] = useState('default')
+      const [newGroupName, setNewGroupName] = useState('')
       // 轮次上限编辑中的草稿；null 表示跟随服务端值。
       const [roundDraft, setRoundDraft] = useState(null)
 
@@ -45,7 +121,15 @@ window.__ModuleLoader__.load({
         if (confirmText && !window.confirm(confirmText)) return Promise.resolve(null)
         return fetch(ROUTE, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})
           .then(r => r.json())
-          .then(j => { if (j.ok !== false) load(); else setError(j.error || '操作失败'); return j })
+          .then(j => {
+            if (j.ok !== false) {
+              setData(j)
+              setError('')
+            } else {
+              setError(j.error || '操作失败')
+            }
+            return j
+          })
           .catch(e => { setError(String(e.message || e)); return null })
       }
 
@@ -66,6 +150,7 @@ window.__ModuleLoader__.load({
       const messages = data ? data.messages.filter(m => Boolean(m.delete) === showDeleted) : []
       const sessions = (data && data.sessions) || []
       const rooms = (data && data.rooms) || []
+      const archivedRooms = (data && data.archivedRooms) || []
       const settings = (data && data.settings) || {maxRounds: 12}
       // 轮次上限：失焦或回车时提交，避免输入过程中每一击都发请求。
       const commitRounds = () => {
@@ -76,31 +161,63 @@ window.__ModuleLoader__.load({
         if (value === settings.maxRounds) return
         act({action: 'setMaxRounds', value})
       }
-      // 对话组：按组切页，当前页只显示本组会话；「未分组」是独立页签。
-      const roomIds = new Set(rooms.map(r => r.id))
-      const tabOf = s => s.room || ''
-      const activeTab = tab === '' ? '' : (roomIds.has(tab) ? tab : 'default')
-      const activeRoom = activeTab ? rooms.find(r => r.id === activeTab) : null
-      const visible = sessions.filter(s => tabOf(s) === activeTab)
-      const tabs = [...rooms.map(r => ({id: r.id, label: r.name})), {id: '', label: '未分组'}]
-      const countOf = id => sessions.filter(s => tabOf(s) === id).length
-      const assign = (id, roomId) => act({action: 'assign', id, roomId: roomId || null})
-      // 新建后自动切到新组：返回体里 diff 出新增的房间，不需要再猜编号。
-      const newRoom = async body => {
-        const known = new Set(rooms.map(r => r.id))
-        const res = await act(body)
-        const created = ((res && res.rooms) || []).find(r => !known.has(r.id))
-        if (created) setTab(created.id)
-        return created
+
+      const idsOf = session => Array.isArray(session.roomIds) ? session.roomIds : []
+      // 已选组被其他窗口删除时自动回到默认组；不把「全部组」或「未分组」当成组。
+      const tabIsKnown = tab === ALL_GROUPS || tab === UNGROUPED || rooms.some(room => room.id === tab)
+      const activeTab = tabIsKnown ? tab : 'default'
+      const activeRoom = rooms.find(room => room.id === activeTab) || null
+      const visibleSessions = sessionsOf(sessions, activeTab)
+      const shownMessages = messagesOf(messages, activeTab, showDeleted)
+      const sections = sectionsOf(shownMessages, rooms, archivedRooms)
+      const tabs = [
+        {id: ALL_GROUPS, label: '全部组'},
+        ...rooms.map(room => ({id: room.id, label: room.name})),
+        {id: UNGROUPED, label: '未分组'},
+      ]
+      const countOf = id => {
+        if (id === ALL_GROUPS) return sessions.length
+        if (id === UNGROUPED) return sessions.filter(session => idsOf(session).length === 0).length
+        return sessions.filter(session => idsOf(session).includes(id)).length
       }
-      const createRoomFor = id => newRoom({action: 'createRoom', assign: id})
-      const addRoom = () => newRoom({action: 'createRoom'})
+      const groupIssues = [...rooms, ...archivedRooms].filter(room => room.docIssue)
+      const memberCount = sessions.filter(session => idsOf(session).length > 0).length
+
+      const toggleMember = (id, roomId, add) => act({action: add ? 'addMember' : 'removeMember', id, roomId})
+      const leaveAllFor = session => {
+        if (!window.confirm(`把「${session.name || session.id}」移出全部对话组？它会变成未分组，直到重新加入某个组。`)) return
+        act({action: 'leaveAll', id: session.id})
+      }
+
+      const createGroup = async () => {
+        const known = new Set(rooms.map(room => room.id))
+        const res = await act({action: 'createRoom', name: newGroupName})
+        if (res && res.ok !== false) {
+          setNewGroupName('')
+          // 新建后切到新组；仍然从返回的看板数据里按 id 差集找，不猜自动编号。
+          const created = ((res && res.rooms) || []).find(room => !known.has(room.id))
+          if (created) setTab(created.id)
+        }
+      }
+      const renameGroup = async room => {
+        const name = chooseRenameName(room, newGroupName, window.prompt)
+        if (name === null) return
+        const res = await act({action: 'renameRoom', id: room.id, name})
+        if (res && res.ok !== false) setNewGroupName('')
+      }
       const removeRoom = async room => {
-        const count = (room.members || []).length
-        if (count > 0 && !window.confirm(`删除「${room.name}」？组内 ${count} 个会话会变成「未分组」。`)) return
-        await act({action: 'deleteRoom', id: room.id})
-        if (activeTab === room.id) setTab('default')
+        if (room.id === 'default') return
+        const ok = window.confirm(`删除「${room.name}」？组内会话只会失去这个组，仍留在其他组；该组的历史消息与文档目录会保留；组名和文档目录归档后不能再给新组使用。`)
+        if (!ok) return
+        const res = await act({action: 'deleteRoom', id: room.id})
+        if (res && res.ok !== false && activeTab === room.id) setTab('default')
       }
+
+      const emptyMessages = activeTab === ALL_GROUPS
+        ? (showDeleted ? '暂无已删除消息' : '暂无消息')
+        : activeTab === UNGROUPED
+          ? '「未分组」没有组消息；历史未归组消息请在「全部组」总览中查看。'
+          : (showDeleted ? '这个对话组还没有已删除消息' : '这个对话组还没有消息')
 
       return h('div', {style: css.wrap},
         h('div', {style: css.row},
@@ -126,46 +243,87 @@ window.__ModuleLoader__.load({
         h('div', {style: {...css.card, maxHeight: '45%', overflowY: 'auto'}},
           h('div', {style: css.row},
             h('strong', null, '对话组'),
-            h('span', {style: css.muted}, `${rooms.length} 组 · ${sessions.filter(s => s.room).length}/${sessions.length} 在线`)),
+            h('span', {style: css.muted}, `${rooms.length} 组 · ${memberCount}/${sessions.length} 个会话有组归属`)),
           h('div', {style: {display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 8}},
             tabs.map(t => {
               const count = countOf(t.id)
+              const label = t.label
+              const isAll = t.id === ALL_GROUPS
+              const isUngroupedTab = t.id === UNGROUPED
               return h('button', {
-                key: t.id || '__none__',
+                key: t.id === '' ? '__ungrouped__' : t.id,
                 type: 'button',
-                title: `${t.label}：${count} 个会话`,
+                title: `${label}${!isAll && !isUngroupedTab ? ` · ${t.id}` : ''}：${count} 个会话`,
                 onClick: () => setTab(t.id),
                 style: {...css.tab, ...(activeTab === t.id ? css.tabActive : null)},
               },
-                t.label,
-                // 人数用括号区分，避免「对话组 1 2」这种“到底哪个是名字”的歧义。
+                label,
+                // 组名现在是唯一名称，页签仍显示稳定的组 id，便于和归档 / 历史记录核对。
+                !isAll && !isUngroupedTab ? h('span', {style: {marginLeft: 5, fontSize: 10, opacity: 0.7}}, t.id) : null,
                 h('span', {style: {marginLeft: 5, fontSize: 11, opacity: 0.75}}, `(${count})`))
+            })),
+          h('div', {style: {...css.row, marginTop: 6}},
+            h('input', {
+              type: 'text', value: newGroupName,
+              placeholder: '新组名称（新建或改名）', 'aria-label': '新组名称（新建或改名）',
+              maxLength: 40,
+              style: {flex: 1, minWidth: 120, fontSize: 12, padding: '2px 6px'},
+              onChange: e => setNewGroupName(e.target.value),
             }),
-            h('button', {type: 'button', title: '新建对话组', onClick: addRoom, style: {...css.tab, borderStyle: 'dashed'}}, '＋')),
-          activeRoom && activeRoom.id !== 'default'
+            h('button', {type: 'button', style: css.button, onClick: createGroup}, '新建组')),
+          activeRoom
             ? h('div', {style: {...css.row, marginTop: 6}},
-              h('span', {style: css.muted}, `当前组：${activeRoom.name}`),
+              h('span', {style: css.muted}, `当前查看：${activeRoom.name} · ${activeRoom.id}`),
               h('span', {style: {flex: 1}}),
-              h('button', {style: {...css.button, color: '#c0392b', borderColor: '#c0392b'}, onClick: () => removeRoom(activeRoom)}, '删除本组'))
+              activeRoom.id !== 'default'
+                ? h('button', {type: 'button', style: css.button, onClick: () => renameGroup(activeRoom)}, '名称修改')
+                : null,
+              activeRoom.id !== 'default'
+                ? h('button', {type: 'button', style: css.danger, onClick: () => removeRoom(activeRoom)}, '删除本组')
+                : null)
+            : h('div', {style: {...css.muted, marginTop: 6}},
+              activeTab === ALL_GROUPS ? '当前查看：全部组（跨组总览）' : '当前查看：未分组'),
+          activeRoom && activeRoom.docDir
+            ? h('div', {style: {...css.muted, marginTop: 4}}, `文档目录：${activeRoom.docDir}`)
             : null,
-          visible.length === 0
-            ? h('div', {style: {...css.muted, marginTop: 6}}, activeTab === ''
-              ? '没有未分组的会话'
-              : '这个组里还没有会话，切到「未分组」把会话移进来')
+          groupIssues.length
+            ? h('div', {style: {marginTop: 6}},
+              groupIssues.map(room => h('div', {key: `issue:${room.id}`, style: {fontSize: 12, color: '#b45309'}},
+                `组「${room.name || room.id}」：${(room.docIssue && room.docIssue.message) || '请先改名后启用文档目录。'}${room.deletedAt ? '（已归档）' : ''}`)))
             : null,
-          visible.map(s => h('div', {key: s.id, style: {display: 'flex', gap: 8, alignItems: 'center', marginTop: 6}},
-            h('span', {style: {flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}, title: s.id},
-              s.name === s.id ? `未命名会话 · ${s.id.slice(-6)}` : s.name),
-            h('select', {
-              value: s.room || '',
-              title: s.id,
-              style: {maxWidth: 150, fontSize: 12, padding: '2px 4px'},
-              onChange: e => { const value = e.target.value; if (value === '__new__') createRoomFor(s.id); else assign(s.id, value) },
-            },
-              h('option', {value: ''}, '未分组'),
-              rooms.map(r => h('option', {key: r.id, value: r.id}, r.name)),
-              h('option', {value: '__new__'}, '＋ 新建组'))))),
-        // 操作栏固定在「对话组」下方、消息列表上方，不随消息滚动。
+          visibleSessions.length === 0
+            ? h('div', {style: {...css.muted, marginTop: 6}},
+              activeTab === UNGROUPED
+                ? '没有未分组的会话'
+                : activeTab === ALL_GROUPS
+                  ? '还没有会话'
+                  : '这个组里还没有会话；切到「全部组」或「未分组」勾选归属即可加入')
+            : visibleSessions.map(session => {
+              const memberOf = idsOf(session)
+              return h('div', {key: session.id, style: {marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--dsw-alias-border-color,#eef2f7)'}},
+                h('div', {style: {display: 'flex', gap: 8, alignItems: 'center'}},
+                  h('span', {style: {flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}, title: session.id},
+                    session.name === session.id ? `未命名会话 · ${session.id.slice(-6)}` : session.name),
+                  h('span', {style: css.muted}, memberOf.length ? `属于 ${memberOf.length} 组` : '未分组'),
+                  h('button', {
+                    type: 'button', style: css.button, title: '将本会话移出所有对话组',
+                    onClick: () => leaveAllFor(session),
+                  }, '移出全部组')),
+                h('div', {style: {display: 'flex', flexWrap: 'wrap', gap: '2px 10px', marginTop: 4, paddingLeft: 2}},
+                  rooms.map(room => h('label', {
+                    key: room.id,
+                    title: `${room.name} · ${room.id}`,
+                    style: {display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, cursor: 'pointer'},
+                  },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: memberOf.includes(room.id),
+                      onChange: e => toggleMember(session.id, room.id, e.target.checked),
+                    }),
+                    room.name)))
+              )
+            })),
+        // 操作栏固定在「对话组」下方、消息列表上方，不随消息滚动。选中具体组本身就只看该组。
         h('div', {style: {...css.row, paddingBottom: 6, borderBottom: '1px solid var(--dsw-alias-border-color,#e3e8ef)'}},
           h('span', {style: {flex: 1}}),
           h('button', {style: css.button, onClick: () => setShowDeleted(!showDeleted)}, showDeleted ? '查看正常消息' : '查看已删除'),
@@ -176,22 +334,32 @@ window.__ModuleLoader__.load({
         // 只有消息列表滚动；头部、对话组、操作栏都固定。
         h('div', {style: css.list},
           !data ? h('div', {style: css.muted}, '读取中…') : null,
-          data && messages.length === 0
-            ? h('div', {style: {...css.card, ...css.muted}}, showDeleted ? '暂无已删除消息' : '暂无消息')
+          data && shownMessages.length === 0
+            ? h('div', {style: {...css.card, ...css.muted}}, emptyMessages)
             : null,
-          messages.map(m => h('div', {key: m.id, style: css.card},
-            h('div', {style: css.row},
-              h('strong', null, m.kind || m.type),
-              h('span', {style: css.muted}, m.status),
+          // 消息按对话组 id 分节，节内、节与节之间都是「新数据在上」。
+          sections.flatMap(section => [
+            h('div', {key: `group:${section.id || '__none__'}`, style: css.sectionHead},
+              h('strong', {style: {color: 'inherit'}},
+                section.name || (section.id ? `已删除的对话组（${section.id}）` : '历史未归组')),
+              section.id && section.name ? h('span', {style: {fontSize: 10, opacity: 0.7}}, section.id) : null,
+              !section.live && section.id && section.archived ? h('span', {style: {fontSize: 10, color: '#c0392b'}}, '组已删除') : null,
               h('span', {style: {flex: 1}}),
-              h('span', {style: css.muted}, m.box)),
-            h('div', {style: {marginTop: 5}}, m.summary),
-            h('div', {style: {...css.muted, marginTop: 5}}, `${m.from} → ${m.to} · ${m.createdAt}`),
-            h('div', {style: {display: 'flex', gap: 6, marginTop: 6}},
-              showDeleted
-                ? h('button', {style: css.button, onClick: () => restore(m.id)}, '恢复')
-                : h('button', {style: css.button, onClick: () => remove(m.id)}, '删除'),
-              showDeleted ? h('button', {style: css.danger, onClick: () => purge(m.id)}, '彻底删除') : null)))))
+              h('span', null, `${section.count} 条`)),
+            ...section.messages.map(m => h('div', {key: m.id, style: css.card},
+              h('div', {style: css.row},
+                h('strong', null, m.kind || m.type),
+                h('span', {style: css.muted}, m.status),
+                h('span', {style: {flex: 1}}),
+                h('span', {style: css.muted}, m.box)),
+              h('div', {style: {marginTop: 5}}, m.summary),
+              h('div', {style: {...css.muted, marginTop: 5}, title: m.createdAt}, `${m.from} → ${m.to} · ${timeText(m.createdAt)}`),
+              h('div', {style: {display: 'flex', gap: 6, marginTop: 6}},
+                showDeleted
+                  ? h('button', {style: css.button, onClick: () => restore(m.id)}, '恢复')
+                  : h('button', {style: css.button, onClick: () => remove(m.id)}, '删除'),
+                showDeleted ? h('button', {style: css.danger, onClick: () => purge(m.id)}, '彻底删除') : null))),
+          ])))
     }
 
     // 指南页卡片图标。宿主 tab 定义没有图标字段，卡片图标只由 guide[].icon 提供。
@@ -249,7 +417,7 @@ window.__ModuleLoader__.load({
       )), 'dsh-cooper-session-mailbox: native tab body')
     }
 
-    return {
+    const api = {
       inject: ['slots'],
       apply(ctx) {
         const slots = ctx.slots || (typeof ctx.get === 'function' ? ctx.get('slots') : undefined)
@@ -262,5 +430,8 @@ window.__ModuleLoader__.load({
         if (typeof ctx.inject === 'function') ctx.inject(['sidebarRightTabs'], (scope) => registerNativeSidebar(scope))
       },
     }
+    // 纯函数只在 node --test（没有 DOM）里挂出去，宿主浏览器侧不多暴露任何字段。
+    if (typeof document === 'undefined') api.testables = {sectionsOf, messagesOf, sessionsOf, timeText, timeOf, chooseRenameName}
+    return api
   },
 })

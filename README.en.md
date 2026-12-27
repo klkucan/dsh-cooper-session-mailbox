@@ -143,17 +143,17 @@ It also explains that a session may be in several groups, that `mailbox_who` lis
 
 ## Install
 
-Link the checkout into the profile instead of naming a registry version:
+Install the published release from the npm registry (for example `0.8.1`):
 
 ```json
-"dependencies": { "dsh-cooper-session-mailbox": "link:C:/path/to/dsh-cooper-session-mailbox" }
+"dependencies": { "dsh-cooper-session-mailbox": "0.8.1" }
 ```
 
-The profile’s `dsh.profile.bundles` must also list `dsh-cooper-session-mailbox`.
+The profile’s `dsh.profile.bundles` must also list `dsh-cooper-session-mailbox`. `link:` and local `.tgz` installs are for a separate test profile only; do not mount them in a production profile.
 
 > **Naming rule**: the install directory name, the dependency key, the bundle patch row name, the manifest `name`, and the client module id must all be the **same string**. DSH treats a package whose manifest `name` differs from its loader row name as “not a client plugin” and silently never loads its `client.js` — the dashboard then never appears.
 
-No runtime npm dependencies. The supported range is declared in `engines.dsh`: `>=0.3.0-rc.1 <0.4.0` (the same declaration style as DSH Better Sidebar). DSH checks it on install and on profile startup, so anything below `0.3.0-rc.1` or at/after `0.4.0` is refused with `incompatible-version`; while developing, still verify the plugin API on the target DSH version first.
+No runtime npm dependencies. The supported range is declared in `engines.dsh`: `>=0.3.0-rc.1 <0.5.0`. DSH checks it on install and on profile startup, so anything below `0.3.0-rc.1` or at/after `0.5.0` is refused with `incompatible-version`; the 0.4 line (including prereleases; verified on `0.4.0-rc.1`) is inside the range. While developing, still verify the plugin API on the target DSH version first.
 
 ## Storage
 
@@ -189,9 +189,14 @@ The browser half lives in `client.js`; the host half in `index.js` / `mailbox.js
 
 ## Version
 
-`0.8.0`, pinned locally and not bumped by routine changes.
+`0.8.1`. Check the registry versions and dist-tags before publishing a new release.
 
-Changes since `0.7.1`:
+Changes since `0.8.0`:
+
+- `package.json` widens `engines.dsh` to `>=0.3.0-rc.1 <0.5.0`, so DSH 0.4 releases (verified on `0.4.0-rc.1`) are accepted instead of refused at `0.4.0`;
+- the production profile installs this package from the npm registry instead of a local `.tgz`.
+
+Earlier `0.8.0` changes:
 
 - the default group is now a fixed system group: the dashboard hides its rename button and the server rejects default-group rename requests, while ordinary groups remain renameable;
 - regression tests cover both server routing and dashboard button visibility so the API and UI enforce the same rule.
@@ -205,4 +210,4 @@ Earlier `0.7.1` changes:
 - each group gets its own document folder, `Mailbox/<group name>/`; a rename moves the folders and rolls back on failure. Message references follow the group name history while old Mailbox-root documents stay put. `mailbox_who`, `mailbox_send`, `mailbox_reply`, and message reads all carry group and document context.
 - `mailbox_send` / `mailbox_reply` gained a `group` argument and per-group routing/validation. Replies and automatic continuation inherit the request’s `room`; identical text sent to different groups is delivered separately, and ambiguous group choices are rejected with zero writes.
 - `groups.json` is now v2 (`memberships`, `nameHistory`, `deletedAt`, `docRoots`, …), automatically migrating v1 `assignments` / `ungrouped`;
-- `package.json` now declares `engines.dsh`: `>=0.3.0-rc.1 <0.4.0` (the same style as DSH Better Sidebar); DSH checks it on install and on profile startup, so versions below `0.3.0-rc.1` or at/after `0.4.0` are refused.
+- `package.json` added `engines.dsh` (then `>=0.3.0-rc.1 <0.4.0`); DSH checks it on install and on profile startup, so versions below `0.3.0-rc.1` or at/after the declared upper bound were refused. The upper bound was widened to `<0.5.0` in 0.8.1.

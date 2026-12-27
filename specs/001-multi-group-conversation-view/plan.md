@@ -18,7 +18,7 @@
 
 **Testing**: `node --test`（Node 内置测试运行器）。当前工作树 31 个测试全部通过，作为升级前基线。新增/调整模型、看板、路由、文档目录和客户端测试，均使用临时目录，不触碰真实 `~/.dsh/mailbox`。
 
-**Target Platform**: DSH `>=0.3.0-rc.1 <0.4.0` 的 Host 插件（含侧栏 Web 客户端与内置 Agent 技能）；Node >= 20；主要使用环境为 Windows 11，但名称规则在所有平台一致地按 Windows 文件夹规则校验。
+**Target Platform**: DSH `>=0.3.0-rc.1 <0.5.0` 的 Host 插件（含侧栏 Web 客户端与内置 Agent 技能）；Node >= 20；主要使用环境为 Windows 11，但名称规则在所有平台一致地按 Windows 文件夹规则校验。
 
 **Project Type**: 单包 DSH 插件（Host 模块 + 浏览器侧栏模块 + 内置技能）；无构建步骤。
 

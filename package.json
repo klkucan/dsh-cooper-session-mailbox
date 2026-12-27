@@ -1,6 +1,6 @@
 {
   "name": "dsh-cooper-session-mailbox",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Exchange review requests and replies between independent DeepSeek Harness sessions on one Host.",
   "type": "module",
   "main": "./index.js",
@@ -20,7 +20,7 @@
       "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-ui-settings-general", "@deepseek-ai/dsh-client-ui-renderer"]
     }
   },
-  "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0", "node": ">=20" },
+  "engines": { "dsh": ">=0.3.0-rc.1 <0.5.0", "node": ">=20" },
   "scripts": {
     "test": "node --test",
     "pack:dev": "node -e \"import('node:fs').then(({mkdirSync}) => mkdirSync('.dev', {recursive: true}))\" && npm pack --pack-destination .dev"

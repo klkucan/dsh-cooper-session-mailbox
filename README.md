@@ -182,17 +182,17 @@ Copy-Item 'skills\skills\dsh-cooper-session-mailbox\SKILL.md' $dest -Force
 
 ## 安装
 
-推荐把源码以 link 方式挂进 Profile，而不是写 registry 版本号：
+推荐直接从 npm registry 安装正式版（例如 `0.8.1`）：
 
 ```json
-"dependencies": { "dsh-cooper-session-mailbox": "link:C:/path/to/dsh-cooper-session-mailbox" }
+"dependencies": { "dsh-cooper-session-mailbox": "0.8.1" }
 ```
 
-同时要在 Profile 的 `dsh.profile.bundles` 里列出 `dsh-cooper-session-mailbox`。
+同时要在 Profile 的 `dsh.profile.bundles` 里列出 `dsh-cooper-session-mailbox`。`link:` 或本地 `.tgz` 只用于独立的测试 Profile，不要挂进正式 Profile。
 
 > **命名一致性**：安装目录名、依赖键、bundle patch 行名、`package.json` 的 `name`、以及客户端模块 id 必须是**同一个字符串**。DSH 扫描客户端插件时要求 loader 行名与 manifest 的 `name` 相等，不相等会被判定为「不是客户端插件」，`client.js` 会被静默跳过、看板完全不出现。
 
-本包没有运行时 npm 依赖；兼容范围写在 `engines.dsh`：`>=0.3.0-rc.1 <0.4.0`（与 DSH Better Sidebar 相同的声明方式）。DSH 在安装和 Profile 启动时都会检查，低于 `0.3.0-rc.1` 或进入 `0.4.0` 之后会被拒绝安装并提示 `incompatible-version`；开发调试时仍建议在测试 Profile 里先验证插件 API 兼容性。
+本包没有运行时 npm 依赖；兼容范围写在 `engines.dsh`：`>=0.3.0-rc.1 <0.5.0`。DSH 在安装和 Profile 启动时都会检查，低于 `0.3.0-rc.1` 或进入 `0.5.0` 之后会被拒绝安装并提示 `incompatible-version`；0.4 系列（含预发布版，`0.4.0-rc.1` 已实测）包含在范围内。开发调试时仍建议在测试 Profile 里先验证插件 API 兼容性。
 
 ## 持久化目录
 
@@ -230,7 +230,7 @@ npm pack --dry-run
 
 ```powershell
 npm run pack:dev
-# 生成 .dev/dsh-cooper-session-mailbox-0.8.0.tgz
+# 生成 .dev/dsh-cooper-session-mailbox-0.8.1.tgz
 ```
 
 然后在 DSH 的插件管理页安装这个 `.tgz` 文件；或者使用插件管理器安装本地包。每次修改后重复 `npm run pack:dev`，再安装新包即可。正式 Profile 继续使用 npm registry 版本，不会被本地测试包覆盖。建议开发版使用独立的 DSH Profile；如果版本号没有变化，先移除旧测试包再安装新包。
@@ -239,9 +239,14 @@ npm run pack:dev
 
 ## 版本
 
-`0.8.0`。版本号在本地钉死，不随常规改动递增；发布新版本前请先确认 registry 上已有版本与 dist-tags。
+`0.8.1`。发布新版本前请先确认 registry 上已有版本与 dist-tags。
 
-相对 `0.7.1` 的变化：
+相对 `0.8.0` 的变化：
+
+- `package.json` 的 `engines.dsh` 放宽为 `>=0.3.0-rc.1 <0.5.0`，支持 DSH 0.4 系列（在 `0.4.0-rc.1` 上验证），不再在进入 `0.4.0` 时被版本检查拒绝；
+- 正式 Profile 改为从 npm registry 安装本包，不再使用本地 `.tgz`。
+
+此前 `0.8.0` 的变化：
 
 - 默认对话组现在是固定系统组：看板隐藏默认组的「改名」按钮，服务端对默认组改名请求返回错误，避免误操作改变系统默认组名称；普通组仍可正常改名。
 - 新增默认组不可改名的回归测试，覆盖服务端路由和 Web 看板按钮显示，确保 API 与界面行为一致。
@@ -255,4 +260,4 @@ npm run pack:dev
 - 每组新增独立文档目录 `Mailbox/<组名>/`，组改名同步移动目录并回滚失败；消息引用随组名历史解析，旧 Mailbox 根文档保持原位；`mailbox_who` / `mailbox_send` / `mailbox_reply` / 消息读取都会带组和文档上下文；
 - `mailbox_send` / `mailbox_reply` 新增 `group` 参数与按组校验/路由；自动续轮和回复沿用请求的 `room`，跨组同文分别投递，组歧义时零写入拒绝；
 - `groups.json` 升级为 v2（`memberships`、`nameHistory`、`deletedAt`、`docRoots` 等），自动迁移 v1 的 `assignments`/`ungrouped`；
-- `package.json` 新增 `engines.dsh`：`>=0.3.0-rc.1 <0.4.0`（与 DSH Better Sidebar 相同的声明方式），DSH 在安装与 Profile 启动时校验，低于 `0.3.0-rc.1` 或进入 `0.4.0` 之后会拒绝安装。
+- `package.json` 新增 `engines.dsh`（当时为 `>=0.3.0-rc.1 <0.4.0`），DSH 在安装与 Profile 启动时校验，低于 `0.3.0-rc.1` 或进入声明上界之后会拒绝安装；上界已在 0.8.1 放宽到 `<0.5.0`。
